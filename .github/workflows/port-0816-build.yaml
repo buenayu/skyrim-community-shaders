@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: port-0816-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build 0816 baseline and validate shaders
