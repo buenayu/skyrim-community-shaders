@@ -16,6 +16,7 @@
     "dependencies": [
         "bshoshany-thread-pool",
         "clib-util",
+        "commonlib-shared",
         "cppwinrt",
         "directx-headers",
         "directxtex",
