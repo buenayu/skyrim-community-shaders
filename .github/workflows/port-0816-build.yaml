@@ -1,0 +1,23 @@
+name: "Port 0816 to Skyrim 1.7.104"
+
+on:
+  push:
+    branches:
+      - port/0816-runtime-1.7.104
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build 0816 baseline and validate shaders
+    uses: ./.github/workflows/_shared-build.yaml
+    with:
+      ref: ${{ github.sha }}
+      repository: ${{ github.repository }}
+      run-cpp: true
+      run-shader-validation: true
+      hlsl-should-build: "true"
+      cmake-preset: PR
+      cache-key-suffix: "port-0816-runtime-1.7.104"
