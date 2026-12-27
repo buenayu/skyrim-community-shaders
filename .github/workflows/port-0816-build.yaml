@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - port/0816-runtime-1.7.104
+      - fix/0816-addresslib-format5-test
+  pull_request:
+    branches:
+      - port/0816-runtime-1.7.104
   workflow_dispatch:
 
 permissions:
@@ -24,4 +28,4 @@ jobs:
       run-shader-validation: true
       hlsl-should-build: "true"
       cmake-preset: ALL
-      cache-key-suffix: "port-0816-runtime-1.7.104"
+      cache-key-suffix: "port-0816-runtime-1.7.104-format5-test"
