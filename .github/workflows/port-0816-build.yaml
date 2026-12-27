@@ -23,5 +23,5 @@ jobs:
       run-cpp: true
       run-shader-validation: true
       hlsl-should-build: "true"
-      cmake-preset: PR
+      cmake-preset: ALL
       cache-key-suffix: "port-0816-runtime-1.7.104"
