@@ -27,7 +27,7 @@ if ($interfaces -notmatch 'kVersionIndependentEx_AddressLibraryV5') {
     $interfaces = $interfaces.Replace($anchor, $anchor + "`r`n`t`t`t kVersionIndependentEx_AddressLibraryV5 = 1 << 1,")
 }
 if ($interfaces -match 'versionIndependenceEx = 0;') {
-    $interfaces = [regex]::Replace($interfaces, '(?m)^(\s*)std::uint32_t\s+versionIndependenceEx = 0;', '$1std::uint32_t       versionIndependenceEx = kVersionIndependentEx_AddressLibraryV5;', 1)
+    $interfaces = [regex]::Replace($interfaces, '(?m)^(\s*)std::uint32_t\s+versionIndependenceEx = 0;', '$1std::uint32_t       versionIndependenceEx = kVersionIndependentEx_AddressLibraryV5;')
 }
 if ($interfaces -notmatch 'versionIndependenceEx = kVersionIndependentEx_AddressLibraryV5;') {
     throw "Failed to enable the Address Library V5 metadata flag by default"
