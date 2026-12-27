@@ -3,15 +3,18 @@ $commonLib = Join-Path $PSScriptRoot '..\extern\CommonLibSSE-NG'
 $versionPath = Join-Path $commonLib 'include\SKSE\Version.h'
 $interfacesPath = Join-Path $commonLib 'include\SKSE\Interfaces.h'
 $modulePath = Join-Path $commonLib 'include\REL\Module.h'
-$iddbPath = Join-Path $commonLib 'include\REL\IDDB.h'
-foreach ($path in @($versionPath, $interfacesPath, $modulePath, $iddbPath)) {
-    if (!(Test-Path $path)) { throw "Expected updated CommonLib header was not found: $path" }
+$iddbHeaderPath = Join-Path $commonLib 'include\REL\IDDB.h'
+$iddbSourcePath = Join-Path $commonLib 'src\REL\IDDB.cpp'
+foreach ($path in @($versionPath, $interfacesPath, $modulePath, $iddbHeaderPath, $iddbSourcePath)) {
+    if (!(Test-Path $path)) { throw "Expected updated CommonLib file was not found: $path" }
 }
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $module = [System.IO.File]::ReadAllText($modulePath)
-$iddb = [System.IO.File]::ReadAllText($iddbPath)
+$iddbHeader = [System.IO.File]::ReadAllText($iddbHeaderPath)
+$iddbSource = [System.IO.File]::ReadAllText($iddbSourcePath)
 if ($module -notmatch '_version\[1\]\s*>=\s*6') { throw "CommonLib runtime classifier lacks the AE minor-version floor fix" }
-if ($iddb -notmatch 'SSEv5' -or $iddb -notmatch 'case\s+5\s*:') { throw "CommonLib lacks Address Library format-5 support" }
+if ($iddbHeader -notmatch 'SSEv5' -or $iddbSource -notmatch 'case\s+5\s*:') { throw "CommonLib lacks Address Library format-5 implementation" }
+if ($iddbHeader -notmatch 'versionlib-\{\}' -or $iddbSource -notmatch 'Format::SSEv5') { throw "CommonLib lacks format-5 file selection/reader implementation" }
 $version = [System.IO.File]::ReadAllText($versionPath)
 if ($version -notmatch 'RUNTIME_SSE_1_7_104') {
     $anchor = 'inline constexpr REL::Version RUNTIME_SSE_1_7_99(1, 7, 99, 0);'
@@ -32,4 +35,4 @@ if ($interfaces -match 'versionIndependenceEx\s*=\s*0;') {
 }
 if ($interfaces -notmatch 'versionIndependenceEx\s*=\s*kVersionIndependentEx_AddressLibraryV5;') { throw "Failed to enable Address Library V5 metadata flag" }
 [System.IO.File]::WriteAllText($interfacesPath, $interfaces, $utf8NoBom)
-Write-Host "Verified CommonLib runtime-floor and format-5 support; patched Skyrim AE 1.7.104 runtime metadata."
+Write-Host "Verified CommonLib runtime classification and Address Library format-5 file selection/reader; patched Skyrim AE 1.7.104 runtime metadata."
