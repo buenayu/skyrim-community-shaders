@@ -74,7 +74,7 @@ jobs:
                   build-dir: ${{ matrix.compiler.build-dir }}
 
             - name: Patch legacy CommonLib for Skyrim 1.7.104 and Address Library V5
-              if: github.ref == 'refs/heads/port/0816-runtime-1.7.104' || github.ref == 'refs/heads/fix/0816-addresslib-format5-test'
+              if: github.ref == 'refs/heads/port/0816-runtime-1.7.104' || github.ref == 'refs/heads/fix/0816-addresslib-format5-test' || github.head_ref == 'fix/0816-addresslib-format5-test'
               shell: pwsh
               run: ./tools/patch-commonlib-0816.ps1
 
