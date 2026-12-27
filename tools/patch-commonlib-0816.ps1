@@ -22,9 +22,9 @@ if ($version -notmatch 'RUNTIME_SSE_LATEST_AE = RUNTIME_SSE_1_7_104') { throw "F
 
 $interfaces = [System.IO.File]::ReadAllText($interfacesPath)
 if ($interfaces -notmatch 'kVersionIndependentEx_AddressLibraryV5') {
-    $anchor = 'kVersionIndependentEx_NoStructUse = 1 << 0;'
+    $anchor = 'kVersionIndependentEx_NoStructUse = 1 << 0,'
     if (!$interfaces.Contains($anchor)) { throw "Could not find the expected Address Library V5 enum insertion point in Interfaces.h" }
-    $interfaces = $interfaces.Replace($anchor, $anchor + "`r`n`t`t`t kVersionIndependentEx_AddressLibraryV5 = 1 << 1;")
+    $interfaces = $interfaces.Replace($anchor, $anchor + "`r`n`t`t`t kVersionIndependentEx_AddressLibraryV5 = 1 << 1,")
 }
 if ($interfaces -match 'versionIndependenceEx = 0;') {
     $interfaces = [regex]::Replace($interfaces, '(?m)^(\s*)std::uint32_t\s+versionIndependenceEx = 0;', '$1std::uint32_t       versionIndependenceEx = kVersionIndependentEx_AddressLibraryV5;', 1)
