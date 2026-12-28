@@ -73,6 +73,11 @@ jobs:
                   cmake-preset: ${{ matrix.compiler.cmake-preset }}
                   build-dir: ${{ matrix.compiler.build-dir }}
 
+            - name: Patch CommonLib for Skyrim 1.7.104 and Address Library V5
+              if: github.ref == 'refs/heads/port/0816-exact-1.7.104'
+              shell: pwsh
+              run: ./tools/patch-commonlib-0816.ps1
+
             - name: Build using run-cmake
               uses: lukka/run-cmake@v10
               with:
