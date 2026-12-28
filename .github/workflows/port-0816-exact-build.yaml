@@ -1,4 +1,5 @@
 name: "Port exact Jiaye 0816 build to Skyrim 1.7.104"
+# Exact source baseline: 735a16bc66653a50c5399994cabd33a580fb5a70
 
 on:
   push:
