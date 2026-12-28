@@ -650,7 +650,7 @@ void ScreenSpaceGI::DrawSSGI()
 	auto imageSpaceManager = globals::game::imageSpaceManager;
 	auto& BSImagespaceShaderISSAOBlurH = imageSpaceManager->GetRuntimeData().BSImagespaceShaderISSAOBlurH;
 
-	static bool* enableSSAO = reinterpret_cast<bool*>(reinterpret_cast<uintptr_t>(BSImagespaceShaderISSAOBlurH.get()) + 0x50LL);
+	static bool* enableSSAO = reinterpret_cast<bool*>(reinterpret_cast<uintptr_t>(BSImagespaceShaderISSAOBlurH) + 0x50LL);
 	*enableSSAO = settings.EnableVanillaSSAO;
 
 	const bool useSH = settings.EnableGI && settings.EnableSH;
