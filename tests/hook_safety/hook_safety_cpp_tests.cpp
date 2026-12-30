@@ -507,16 +507,22 @@ namespace
 			if (workers[created] == nullptr) break;
 		}
 		bool ok = created == workerCount;
+		std::string failureReason = ok ? std::string{} : "worker creation failed";
 		if (ok) {
 			ok = WaitForSingleObject(ready, 5000) == WAIT_OBJECT_0 && readyCount == static_cast<LONG>(workerCount);
+			if (!ok) failureReason = "worker readiness timeout/count mismatch; ready=" + std::to_string(readyCount);
 		}
 		if (ok) {
 			for (std::size_t round = 0; round < installRounds; ++round) {
 				SyntheticImage synthetic(64);
 				Registry registry;
 				const InstallResult result = registry.Install(BytesPatchSpec(synthetic, 0, "real-win32-thread-stress"), synthetic.image);
-				if (!result.ok || PendingThreadRecoveries().Total() != 0) {
+				const std::size_t pending = PendingThreadRecoveries().Total();
+				if (!result.ok || pending != 0) {
 					ok = false;
+					failureReason = "install round " + std::to_string(round + 1) + " failed; code=" +
+						std::to_string(static_cast<unsigned>(result.code)) + "; pending=" + std::to_string(pending) +
+						"; message=" + result.message;
 					break;
 				}
 			}
@@ -528,9 +534,12 @@ namespace
 			allExited = (WaitForSingleObject(workers[index], 5000) == WAIT_OBJECT_0) && allExited;
 			CloseHandle(workers[index]);
 		}
-		Check("real_win32_thread_quiescence_smoke", ok && allExited && PendingThreadRecoveries().Total() == 0,
+		const std::size_t pendingAfter = PendingThreadRecoveries().Total();
+		if (!allExited) failureReason += "; one or more worker threads did not exit after release";
+		if (pendingAfter != 0) failureReason += "; pending recovery count=" + std::to_string(pendingAfter);
+		Check("real_win32_thread_quiescence_smoke", ok && allExited && pendingAfter == 0,
 			"workers=" + std::to_string(created) + "/" + std::to_string(workerCount) +
-			"; install rounds=" + std::to_string(installRounds));
+			"; install rounds=" + std::to_string(installRounds) + "; " + failureReason);
 		CloseHandle(ready);
 		CloseHandle(stop);
 	}
