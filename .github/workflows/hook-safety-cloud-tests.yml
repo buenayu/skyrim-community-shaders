@@ -125,6 +125,10 @@ jobs:
           "CMAKE_BUILD_EXIT_CODE=$buildCode" | Out-File (Join-Path $artifactDir 'build-exit-code.txt')
           Copy-Item (Join-Path $buildDir 'CMakeCache.txt') (Join-Path $artifactDir 'CMakeCache.txt') -ErrorAction SilentlyContinue
           if ($buildCode -ne 0) {
+            $interesting = $buildOutput | Where-Object { "$_" -match 'error C|fatal error|error LNK|warning C|error:' } | Select-Object -First 30
+            if (-not $interesting) { $interesting = $buildOutput | Select-Object -Last 20 }
+            $detail = (($interesting | ForEach-Object { "$_" }) -join ' | ') -replace '%','%25' -replace "`r",'' -replace "`n",' '
+            Write-Output "::error title=CMake build failed::$detail"
             exit $buildCode
           }
 
