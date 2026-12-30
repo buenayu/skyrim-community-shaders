@@ -33,11 +33,11 @@ jobs:
           assert len(lines) == 2247, f'unexpected line count: {len(lines)}'
           assert lines[559].rstrip('\r\n') == '\t' * 8 + '}'
           assert lines[560].rstrip('\r\n') == '\t' * 8 + 'continue;'
-          assert lines[561].rstrip('\r\n') == '\t' * 8 + '}'
+          assert lines[561].rstrip('\r\n') == '\t' * 7 + '}'
           corrected = (
-              lines[:560]
-              + ['\t' * 7 + '}\n', '\t' * 7 + 'continue;\n']
-              + [line[1:] if line.startswith('\t') else line for line in lines[562:]]
+              lines[:559]
+              + ['\t' * 8 + '}\n']
+              + [line[1:] if line.startswith('\t') else line for line in lines[559:]]
           )
           assert len(corrected) == 2248, f'unexpected corrected line count: {len(corrected)}'
           output = ''.join(corrected).encode('utf-8')
