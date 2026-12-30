@@ -1,0 +1,6 @@
+Zycore-C commit 0b2432ced0884fd152b471d97ecf0258ff4d859f
+(source submodule pin of Zydis v4.1.1 dependencies/zycore)
+Source: https://github.com/zyantific/zycore-c/archive/0b2432ced0884fd152b471d97ecf0258ff4d859f.tar.gz
+Archive SHA256: 698E4623E661DB312EB9DA327519F53F0A9DD7FBBFACF02159687BCA62369467
+License: MIT (see LICENSE)
+Vendored subset: include/, src/, LICENSE

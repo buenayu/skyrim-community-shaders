@@ -1,0 +1,5 @@
+Zydis v4.1.1 (tag commit a2278f1d254e492f6a6b39f6cb5d1f5d515659dc)
+Source: https://github.com/zyantific/zydis/archive/refs/tags/v4.1.1.tar.gz
+Archive SHA256: 45C6D4D499A1CC80780F7834747C637509777C01DCA1E98C5E7C0BFACCDB1514
+License: MIT (see LICENSE)
+Vendored subset: include/, src/, LICENSE

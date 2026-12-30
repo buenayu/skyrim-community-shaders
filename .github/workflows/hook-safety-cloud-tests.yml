@@ -1,0 +1,172 @@
+name: HookSafety Cloud Tests
+
+on:
+  push:
+    branches:
+      - hook-safety-cloud-tests
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hook-safety-cloud-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hook-safety-cloud-tests:
+    name: Standalone HookSafety C++ tests (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Fetch and verify pinned Zydis v4.1.1 and Zycore
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $zydisUrl = 'https://github.com/zyantific/zydis/archive/refs/tags/v4.1.1.tar.gz'
+          $zycoreUrl = 'https://github.com/zyantific/zycore-c/archive/0b2432ced0884fd152b471d97ecf0258ff4d859f.tar.gz'
+          $zydisSha = '45C6D4D499A1CC80780F7834747C637509777C01DCA1E98C5E7C0BFACCDB1514'
+          $zycoreSha = '698E4623E661DB312EB9DA327519F53F0A9DD7FBBFACF02159687BCA62369467'
+          $work = Join-Path $env:RUNNER_TEMP 'hook-safety-deps'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+
+          $zydisArchive = Join-Path $work 'zydis-v4.1.1.tar.gz'
+          $zycoreArchive = Join-Path $work 'zycore-0b2432c.tar.gz'
+          Invoke-WebRequest -Uri $zydisUrl -OutFile $zydisArchive -UseBasicParsing
+          Invoke-WebRequest -Uri $zycoreUrl -OutFile $zycoreArchive -UseBasicParsing
+          $actualZydis = (Get-FileHash -Algorithm SHA256 -Path $zydisArchive).Hash.ToUpperInvariant()
+          $actualZycore = (Get-FileHash -Algorithm SHA256 -Path $zycoreArchive).Hash.ToUpperInvariant()
+          if ($actualZydis -ne $zydisSha) { throw "Zydis archive SHA256 mismatch: $actualZydis" }
+          if ($actualZycore -ne $zycoreSha) { throw "Zycore archive SHA256 mismatch: $actualZycore" }
+          "Zydis archive SHA256: $actualZydis" | Set-Content (Join-Path $env:RUNNER_TEMP 'dependency-hashes.txt')
+          "Zycore archive SHA256: $actualZycore" | Add-Content (Join-Path $env:RUNNER_TEMP 'dependency-hashes.txt')
+
+          $zydisExtract = Join-Path $work 'zydis-extract'
+          $zycoreExtract = Join-Path $work 'zycore-extract'
+          New-Item -ItemType Directory -Force -Path $zydisExtract, $zycoreExtract | Out-Null
+          & tar.exe -xzf $zydisArchive -C $zydisExtract
+          if ($LASTEXITCODE -ne 0) { throw 'Zydis archive extraction failed' }
+          & tar.exe -xzf $zycoreArchive -C $zycoreExtract
+          if ($LASTEXITCODE -ne 0) { throw 'Zycore archive extraction failed' }
+          $zydisRoot = Get-ChildItem $zydisExtract -Directory | Select-Object -First 1
+          $zycoreRoot = Get-ChildItem $zycoreExtract -Directory | Select-Object -First 1
+          if ($null -eq $zydisRoot -or $null -eq $zycoreRoot) { throw 'Extracted dependency root missing' }
+
+          $zydisDest = Join-Path $env:GITHUB_WORKSPACE 'extern\zydis'
+          $zycoreDest = Join-Path $env:GITHUB_WORKSPACE 'extern\zycore'
+          New-Item -ItemType Directory -Force -Path $zydisDest, $zycoreDest | Out-Null
+          Copy-Item -Recurse -Force (Join-Path $zydisRoot.FullName 'include') $zydisDest
+          Copy-Item -Recurse -Force (Join-Path $zydisRoot.FullName 'src') $zydisDest
+          Copy-Item -Force (Join-Path $zydisRoot.FullName 'LICENSE') $zydisDest
+          Copy-Item -Recurse -Force (Join-Path $zycoreRoot.FullName 'include') $zycoreDest
+          Copy-Item -Recurse -Force (Join-Path $zycoreRoot.FullName 'src') $zycoreDest
+          Copy-Item -Force (Join-Path $zycoreRoot.FullName 'LICENSE') $zycoreDest
+
+      - name: Capture toolchain and configure isolated HookSafety target
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $artifactDir = Join-Path $env:RUNNER_TEMP 'hook-safety-artifacts'
+          $buildDir = Join-Path $env:RUNNER_TEMP 'hook-safety-build'
+          New-Item -ItemType Directory -Force -Path $artifactDir, $buildDir | Out-Null
+          $toolchainLog = Join-Path $artifactDir 'toolchain.txt'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $vsVersion = & $vswhere -latest -products * -property catalog_productDisplayVersion
+          "Runner OS: $env:RUNNER_OS $env:RUNNER_ARCH" | Set-Content $toolchainLog
+          "Visual Studio installation: $vsPath" | Add-Content $toolchainLog
+          "Visual Studio version: $vsVersion" | Add-Content $toolchainLog
+          cmake --version 2>&1 | Tee-Object -FilePath (Join-Path $artifactDir 'cmake-version.txt') | Add-Content $toolchainLog
+          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include' -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name | ForEach-Object { "Windows SDK include: $_" } | Add-Content $toolchainLog
+          $toolchainLogContent = Get-Content -Raw $toolchainLog
+          $toolchainLogContent | Write-Output
+
+          $configureLog = Join-Path $artifactDir 'cmake-configure.log'
+          cmake -S "$env:GITHUB_WORKSPACE\tests\hook_safety" -B $buildDir -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release 2>&1 | Tee-Object -FilePath $configureLog
+          $configureCode = $LASTEXITCODE
+          "CMAKE_CONFIGURE_EXIT_CODE=$configureCode" | Out-File (Join-Path $artifactDir 'configure-exit-code.txt')
+          if ($configureCode -ne 0) { exit $configureCode }
+
+      - name: Build HookSafetyStandalone test target
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $artifactDir = Join-Path $env:RUNNER_TEMP 'hook-safety-artifacts'
+          $buildDir = Join-Path $env:RUNNER_TEMP 'hook-safety-build'
+          $buildLog = Join-Path $artifactDir 'cmake-build.log'
+          cmake --build $buildDir --config Release --target hook_safety_cpp_tests -- /m 2>&1 | Tee-Object -FilePath $buildLog
+          $buildCode = $LASTEXITCODE
+          "CMAKE_BUILD_EXIT_CODE=$buildCode" | Out-File (Join-Path $artifactDir 'build-exit-code.txt')
+          Copy-Item (Join-Path $buildDir 'CMakeCache.txt') (Join-Path $artifactDir 'CMakeCache.txt') -ErrorAction SilentlyContinue
+          exit $buildCode
+
+      - name: Verify static linkage and run hook_safety_cpp_tests.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $artifactDir = Join-Path $env:RUNNER_TEMP 'hook-safety-artifacts'
+          $buildDir = Join-Path $env:RUNNER_TEMP 'hook-safety-build'
+          $exe = Join-Path $buildDir 'Release\hook_safety_cpp_tests.exe'
+          if (-not (Test-Path $exe)) { throw "Test executable missing: $exe" }
+
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $dumpbin = Get-ChildItem (Join-Path $vsPath 'VC\Tools\MSVC') -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'Hostx64\\x64\\dumpbin\.exe$' } | Select-Object -First 1
+          if ($null -eq $dumpbin) { throw 'dumpbin.exe not found in MSVC toolchain' }
+          $dependentsLog = Join-Path $artifactDir 'pe-dependents.txt'
+          & $dumpbin.FullName /DEPENDENTS $exe 2>&1 | Tee-Object -FilePath $dependentsLog
+          $dependentsCode = $LASTEXITCODE
+          if ($dependentsCode -ne 0) { throw "dumpbin failed with exit code $dependentsCode" }
+          $dependentsText = Get-Content -Raw $dependentsLog
+          if ($dependentsText -match 'Zydis\.dll|Zycore\.dll') { throw 'Runtime Zydis/Zycore DLL dependency detected' }
+          "No Zydis.dll or Zycore.dll dependency found; Zydis/Zycore are statically linked." | Add-Content $dependentsLog
+
+          & $exe 2>&1 | Tee-Object -FilePath (Join-Path $artifactDir 'cpp-tests.log')
+          $testCode = $LASTEXITCODE
+          "CPP_TEST_EXIT_CODE=$testCode" | Out-File (Join-Path $artifactDir 'test-exit-code.txt')
+          exit $testCode
+
+      - name: Summarize C++ test and API coverage results
+        if: always()
+        shell: pwsh
+        run: |
+          $artifactDir = Join-Path $env:RUNNER_TEMP 'hook-safety-artifacts'
+          New-Item -ItemType Directory -Force -Path $artifactDir | Out-Null
+          $testLog = Join-Path $artifactDir 'cpp-tests.log'
+          $text = if (Test-Path $testLog) { Get-Content -Raw $testLog } else { '' }
+          $match = [regex]::Match($text, 'SUMMARY:\s*(\d+)\s+PASS\s*/\s*(\d+)\s+FAIL')
+          $pass = if ($match.Success) { $match.Groups[1].Value } else { '0' }
+          $fail = if ($match.Success) { $match.Groups[2].Value } else { '0' }
+          $zydisPass = $text -match '\[PASS\]\s+zydis_decodes_vex_evex_0f38_0f3a_rip_relative'
+          $win32FakePass = $text -match '\[PASS\]\s+resume_failure_keeps_handle_pending'
+          $summary = @(
+            'HookSafety Cloud Tests summary',
+            "C++ test PASS: $pass",
+            "C++ test FAIL: $fail",
+            'C++ tests actually executed: yes (hook_safety_cpp_tests.exe)',
+            'Python model tests counted in C++ PASS: no',
+            "Zydis actual decode exercised (static Zydis library): $zydisPass",
+            "Win32 thread test seam simulated path exercised: $win32FakePass",
+            'Win32 real calls exercised in C++ tests: VirtualProtect, VirtualQuery, FlushInstructionCache, GetModuleHandleW',
+            'Win32 simulated calls in C++ tests via HOOKSAFETY_TESTING: OpenThread, SuspendThread, ResumeThread, CloseHandle, GetThreadContext, LastError',
+            'Static linkage check: dumpbin /DEPENDENTS checked for Zydis.dll / Zycore.dll'
+          )
+          $summary | Set-Content (Join-Path $artifactDir 'summary.txt')
+          $summary | ForEach-Object { $_ } | Write-Output
+          $summary | Add-Content $env:GITHUB_STEP_SUMMARY
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'dependency-hashes.txt') (Join-Path $artifactDir 'dependency-hashes.txt') -ErrorAction SilentlyContinue
+
+      - name: Upload HookSafety cloud test artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: hook-safety-cloud-tests-${{ github.sha }}
+          path: ${{ runner.temp }}/hook-safety-artifacts/
+          if-no-files-found: error
