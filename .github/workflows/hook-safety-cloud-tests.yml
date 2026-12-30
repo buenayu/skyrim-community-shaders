@@ -73,6 +73,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
           $artifactDir = Join-Path $env:RUNNER_TEMP 'hook-safety-artifacts'
           $buildDir = Join-Path $env:RUNNER_TEMP 'hook-safety-build'
           New-Item -ItemType Directory -Force -Path $artifactDir, $buildDir | Out-Null
@@ -87,30 +88,44 @@ jobs:
           Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include' -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name | ForEach-Object { "Windows SDK include: $_" } | Add-Content $toolchainLog
           $toolchainLogContent = Get-Content -Raw $toolchainLog
           $toolchainLogContent | Write-Output
+          @('### HookSafety Cloud Tests toolchain', '```text') + ($toolchainLogContent -split "`r?`n") + @('```') | Add-Content $env:GITHUB_STEP_SUMMARY
 
           $configureLog = Join-Path $artifactDir 'cmake-configure.log'
-          cmake -S "$env:GITHUB_WORKSPACE\tests\hook_safety" -B $buildDir -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release 2>&1 | Tee-Object -FilePath $configureLog
+          $configureOutput = & cmake -S "$env:GITHUB_WORKSPACE\tests\hook_safety" -B $buildDir -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release 2>&1
           $configureCode = $LASTEXITCODE
+          $configureOutput | Tee-Object -FilePath $configureLog
           "CMAKE_CONFIGURE_EXIT_CODE=$configureCode" | Out-File (Join-Path $artifactDir 'configure-exit-code.txt')
-          if ($configureCode -ne 0) { exit $configureCode }
+          if ($configureCode -ne 0) {
+            @('### HookSafety CMake configure failed', '```text') + ($configureOutput | Select-Object -Last 60 | ForEach-Object { "$_" }) + @('```') | Add-Content $env:GITHUB_STEP_SUMMARY
+            $firstError = ($configureOutput | Where-Object { "$_" -match 'CMake Error|error' } | Select-Object -First 1)
+            if (-not $firstError) { $firstError = ($configureOutput | Select-Object -Last 1) }
+            Write-Output "::error title=CMake configure failed::$firstError"
+            exit $configureCode
+          }
 
       - name: Build HookSafetyStandalone test target
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
           $artifactDir = Join-Path $env:RUNNER_TEMP 'hook-safety-artifacts'
           $buildDir = Join-Path $env:RUNNER_TEMP 'hook-safety-build'
           $buildLog = Join-Path $artifactDir 'cmake-build.log'
-          cmake --build $buildDir --config Release --target hook_safety_cpp_tests -- /m 2>&1 | Tee-Object -FilePath $buildLog
+          $buildOutput = & cmake --build $buildDir --config Release --target hook_safety_cpp_tests -- /m 2>&1
           $buildCode = $LASTEXITCODE
+          $buildOutput | Tee-Object -FilePath $buildLog
           "CMAKE_BUILD_EXIT_CODE=$buildCode" | Out-File (Join-Path $artifactDir 'build-exit-code.txt')
           Copy-Item (Join-Path $buildDir 'CMakeCache.txt') (Join-Path $artifactDir 'CMakeCache.txt') -ErrorAction SilentlyContinue
-          exit $buildCode
+          if ($buildCode -ne 0) {
+            @('### HookSafety CMake build failed', '```text') + ($buildOutput | Select-Object -Last 60 | ForEach-Object { "$_" }) + @('```') | Add-Content $env:GITHUB_STEP_SUMMARY
+            exit $buildCode
+          }
 
       - name: Verify static linkage and run hook_safety_cpp_tests.exe
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
           $artifactDir = Join-Path $env:RUNNER_TEMP 'hook-safety-artifacts'
           $buildDir = Join-Path $env:RUNNER_TEMP 'hook-safety-build'
           $exe = Join-Path $buildDir 'Release\hook_safety_cpp_tests.exe'
