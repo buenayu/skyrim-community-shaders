@@ -470,11 +470,13 @@ namespace
 	{
 		HANDLE ready = nullptr;
 		HANDLE stop = nullptr;
+		volatile LONG* readyCount = nullptr;
 	};
 
 	DWORD WINAPI RealThreadWorkerProc(void* parameter)
 	{
 		auto* context = static_cast<RealThreadWorkerContext*>(parameter);
+		InterlockedIncrement(context->readyCount);
 		SetEvent(context->ready);
 		(void)WaitForSingleObject(context->stop, INFINITE);
 		return 0;
@@ -482,37 +484,55 @@ namespace
 
 	void TestRealWin32ThreadQuiescenceSmoke()
 	{
-		// This intentionally leaves the test seam disabled: HookSafety must use
-		// real Toolhelp enumeration and real Open/Suspend/GetContext/Resume/Close APIs.
+		// Exercise the real Toolhelp and Win32 thread APIs with multiple live workers.
 		Testing::ResetThreadTestHooks();
-		RealThreadWorkerContext context{};
-		context.ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-		context.stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-		if (context.ready == nullptr || context.stop == nullptr) {
+		constexpr std::size_t workerCount = 8;
+		constexpr std::size_t installRounds = 3;
+		HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+		HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+		if (ready == nullptr || stop == nullptr) {
 			Check("real_win32_thread_quiescence_smoke", false, "CreateEventW failed");
-			if (context.ready != nullptr) CloseHandle(context.ready);
-			if (context.stop != nullptr) CloseHandle(context.stop);
-			return;
-		}
-		HANDLE worker = CreateThread(nullptr, 0, &RealThreadWorkerProc, &context, 0, nullptr);
-		if (worker == nullptr || WaitForSingleObject(context.ready, 5000) != WAIT_OBJECT_0) {
-			Check("real_win32_thread_quiescence_smoke", false, "worker creation/readiness failed");
-			if (worker != nullptr) { SetEvent(context.stop); WaitForSingleObject(worker, 5000); CloseHandle(worker); }
-			CloseHandle(context.ready);
-			CloseHandle(context.stop);
+			if (ready != nullptr) CloseHandle(ready);
+			if (stop != nullptr) CloseHandle(stop);
 			return;
 		}
 
-		SyntheticImage synthetic(64);
-		Registry registry;
-		const InstallResult result = registry.Install(BytesPatchSpec(synthetic, 0, "real-win32-thread-smoke"), synthetic.image);
-		SetEvent(context.stop);
-		const DWORD workerExit = WaitForSingleObject(worker, 5000);
-		Check("real_win32_thread_quiescence_smoke", result.ok && workerExit == WAIT_OBJECT_0 &&
-			PendingThreadRecoveries().Total() == 0, result.message);
-		CloseHandle(worker);
-		CloseHandle(context.ready);
-		CloseHandle(context.stop);
+		volatile LONG readyCount = 0;
+		std::array<RealThreadWorkerContext, workerCount> contexts{};
+		std::array<HANDLE, workerCount> workers{};
+		std::size_t created = 0;
+		for (; created < workerCount; ++created) {
+			contexts[created] = RealThreadWorkerContext{ ready, stop, &readyCount };
+			workers[created] = CreateThread(nullptr, 0, &RealThreadWorkerProc, &contexts[created], 0, nullptr);
+			if (workers[created] == nullptr) break;
+		}
+		bool ok = created == workerCount;
+		if (ok) {
+			ok = WaitForSingleObject(ready, 5000) == WAIT_OBJECT_0 && readyCount == static_cast<LONG>(workerCount);
+		}
+		if (ok) {
+			for (std::size_t round = 0; round < installRounds; ++round) {
+				SyntheticImage synthetic(64);
+				Registry registry;
+				const InstallResult result = registry.Install(BytesPatchSpec(synthetic, 0, "real-win32-thread-stress"), synthetic.image);
+				if (!result.ok || PendingThreadRecoveries().Total() != 0) {
+					ok = false;
+					break;
+				}
+			}
+		}
+
+		SetEvent(stop);
+		bool allExited = created == workerCount;
+		for (std::size_t index = 0; index < created; ++index) {
+			allExited = (WaitForSingleObject(workers[index], 5000) == WAIT_OBJECT_0) && allExited;
+			CloseHandle(workers[index]);
+		}
+		Check("real_win32_thread_quiescence_smoke", ok && allExited && PendingThreadRecoveries().Total() == 0,
+			"workers=" + std::to_string(created) + "/" + std::to_string(workerCount) +
+			"; install rounds=" + std::to_string(installRounds));
+		CloseHandle(ready);
+		CloseHandle(stop);
 	}
 
 	void TestModuleCaptureNegative()
