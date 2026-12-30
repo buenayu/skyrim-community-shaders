@@ -444,6 +444,15 @@ namespace
 			all = all && ok;
 		}
 		Check("zydis_decodes_vex_evex_0f38_0f3a_rip_relative", all);
+
+		// A near CALL in 64-bit mode has a 32-bit encoded displacement, while
+		// Zydis reports the logical operand width separately. Validate the raw
+		// encoded immediate fields rather than confusing them with operand.size.
+		const std::array<std::uint8_t, 5> callRel32{ 0xE8, 0x00, 0x00, 0x00, 0x00 };
+		const DecodeResult call = DecodeInstruction(callRel32);
+		Check("zydis_recognizes_x64_call_rel32", call.ok && call.instruction.length == 5 &&
+			call.instruction.callRel32 && !call.instruction.jmpRel32 &&
+			call.instruction.dispOffset == 1 && call.instruction.dispSize == 4);
 		bool rejects = true;
 		const std::vector<std::vector<std::uint8_t>> bad = {
 			{}, { 0x66, 0x2E }, { 0x48 }, { 0x0F }, { 0x0F, 0x38 }, { 0x0F, 0x3A },
