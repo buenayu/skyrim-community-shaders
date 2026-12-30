@@ -69,6 +69,36 @@ jobs:
           Copy-Item -Recurse -Force (Join-Path $zycoreRoot.FullName 'src') $zycoreDest
           Copy-Item -Force (Join-Path $zycoreRoot.FullName 'LICENSE') $zycoreDest
 
+          # GitHub's tag archive omits src/Generated/*.inc via export-ignore. Fetch the
+          # same pinned v4.1.1 tag commit and verify each generated file by SHA256.
+          $generatedDir = Join-Path $zydisDest 'src\Generated'
+          New-Item -ItemType Directory -Force -Path $generatedDir | Out-Null
+          $generatedBase = 'https://raw.githubusercontent.com/zyantific/zydis/a2278f1d254e492f6a6b39f6cb5d1f5d515659dc/src/Generated'
+          $generatedHashes = [ordered]@{
+            'AccessedFlags.inc' = '306D32BDA915CE643E719E7D55B159637CAEC0B96E543D8653B42EAEB6916C99'
+            'DecoderTables.inc' = 'B082E825CC058E8792FFFDC249403CE175A373E85DE0121D755B4372DDD98476'
+            'EncoderTables.inc' = 'E4AADD30C0C43831C8CC2B26D75A3D56005341AFF6AC6698D888F5DF790A623D'
+            'EnumInstructionCategory.inc' = '5136459AB168EDFD7F30ACD9B84EFF33762447CCFA39E424F8085B5D99D1152A'
+            'EnumISAExt.inc' = '0BCD7C92A958D16F9A58BDE0236F23D947248AB31FAFC635AD07EE9E4A4192B3'
+            'EnumISASet.inc' = 'C8C2932CAB37B65A9522296ACA6C6FA691640F8C206AE926B49E7E3D2A0E2C61'
+            'EnumMnemonic.inc' = '123916F9F7182631C742694C9D8B8A55D783AC42D11F22106E99B998127F55E1'
+            'EnumRegister.inc' = 'F7339A7C6D5EC0B8120275B50B3E25996B145F3F1CC448CF861C1DC37635A172'
+            'FormatterStrings.inc' = 'F566657F7D439DDA4C2CCCF33D51D48369CC8DD2BEC9DA442F5ED07EACE812A2'
+            'GetRelInfo.inc' = 'E9387BE0CEA8FF8D48CF5EC3AA3F7C0668240BCB13F4DF23D039336CFA536F73'
+            'InstructionDefinitions.inc' = '28E216A9AE3E175DFBB7C1097D8AA387C0A2953C8B168944B7F3041BBB37E10D'
+            'InstructionEncodings.inc' = 'B4B7825ED6913A7F56C0F1DE8B60F671F00E07B82CDF267756C18964D081E3F9'
+            'OperandDefinitions.inc' = 'BFD34E82E88A4B10573C2C71E4C5E2D13AFFE75A660D1C6D46D4BC890A1DFC32'
+            'RegisterClassLookup.inc' = '2F5DCE1E0975A53BC98F905739CFD38EE235516BCFCEE60B1110DC5A89B7A8E4'
+            'RegisterLookup.inc' = 'EB225351A85B594BDD1C8C945102993907EE970A3601F670BE6C769D94F86D2C'
+          }
+          foreach ($name in $generatedHashes.Keys) {
+            $dest = Join-Path $generatedDir $name
+            Invoke-WebRequest -Uri "$generatedBase/$name" -OutFile $dest -UseBasicParsing
+            $actual = (Get-FileHash -Algorithm SHA256 -Path $dest).Hash.ToUpperInvariant()
+            if ($actual -ne $generatedHashes[$name]) { throw "Zydis Generated/$name SHA256 mismatch: $actual" }
+            "Zydis Generated/$name SHA256: $actual" | Add-Content (Join-Path $env:RUNNER_TEMP 'dependency-hashes.txt')
+          }
+
       - name: Capture toolchain and configure isolated HookSafety target
         shell: pwsh
         run: |
