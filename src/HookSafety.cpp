@@ -451,10 +451,10 @@ namespace HookSafety
 					const bool released = Release(releaseCode, &cleanup);
 					if (detail != nullptr) {
 						detail->Clear();
-						detail->Append(local.text);
+						detail->Append(local.text.data());
 						if (!released) {
 							detail->Append("; cleanup: ");
-							detail->Append(cleanup.text);
+							detail->Append(cleanup.text.data());
 						}
 					}
 					code = released ? original : ErrorCode::ThreadResumeFailed;
@@ -1432,10 +1432,10 @@ namespace HookSafety
 
 		InstructionInfo info{};
 		info.length = static_cast<std::size_t>(decoded.length);
-		if (decoded.encoding == ZYDIS_ENCODING_LEGACY && decoded.opcode_map == ZYDIS_OPCODE_MAP_DEFAULT &&
+		if (decoded.encoding == ZYDIS_INSTRUCTION_ENCODING_LEGACY && decoded.opcode_map == ZYDIS_OPCODE_MAP_DEFAULT &&
 			(decoded.opcode == 0xE8 || decoded.opcode == 0xE9) && decoded.length == 5 &&
 			decoded.operand_count >= 1 && operands[0].type == ZYDIS_OPERAND_TYPE_IMMEDIATE &&
-			operands[0].imm.is_relative == ZYAN_TRUE && operands[0].imm.size == 32 &&
+			operands[0].imm.is_relative == ZYAN_TRUE &&
 			decoded.raw.imm[0].is_relative == ZYAN_TRUE && decoded.raw.imm[0].size == 32 &&
 			decoded.raw.imm[0].offset == 1 && decoded.raw.imm[0].offset + 4 <= decoded.length) {
 			const ZyanI64 displacement = decoded.raw.imm[0].value.s;
