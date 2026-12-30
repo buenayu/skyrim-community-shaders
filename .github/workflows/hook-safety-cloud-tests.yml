@@ -219,7 +219,7 @@ jobs:
             'Python model tests counted in C++ PASS: no',
             "Zydis actual decode exercised (static Zydis library): $zydisPass",
             "Win32 thread test seam simulated path exercised: $win32FakePass",
-            'Real Win32 thread smoke test: CreateToolhelp32Snapshot/Thread32First/Thread32Next and OpenThread/SuspendThread/GetThreadContext/ResumeThread/CloseHandle are exercised with one controlled worker thread.',
+            'Real Win32 thread stress test: CreateToolhelp32Snapshot/Thread32First/Thread32Next and OpenThread/SuspendThread/GetThreadContext/ResumeThread/CloseHandle are exercised with eight controlled worker threads across three install rounds.',
             'Toolhelp enumeration in the real-thread smoke test occurs while the worker thread is suspended; this is a smoke test, not proof against every lock-contention/deadlock scenario.',
             'Fake thread-enumeration and fake thread-operation paths remain covered separately by deterministic HOOKSAFETY_TESTING tests.',
             'Win32 real non-thread calls exercised in C++ tests: VirtualProtect, VirtualQuery, FlushInstructionCache, GetModuleHandleW',
