@@ -87,6 +87,18 @@ A general guarantee would need coordination with every possible thread creator a
 5. Add integration tests in the actual host process before any production use. A standalone synthetic process test cannot establish the Skyrim/Community Shaders lifecycle guarantee.
 6. Re-run the machine-code/ABI audit for every hook site independently. Thread quiescence does not repair invalid patch offsets, instruction boundaries, or thunk ABI.
 
+## Host lifecycle cross-check (frozen port source)
+
+A read-only cross-check against `port/0816-exact-1.7.104` found two distinct hook-install phases:
+
+- `src/XSEPlugin.cpp`: `SKSEPlugin_Load` initializes SKSE and calls `Load()`. Near the end of `Load()`, it calls `Hooks::InstallEarlyHooks()`, then invokes each loaded feature's `Load()`.
+- `src/XSEPlugin.cpp`: the `kPostPostLoad` messaging case calls `Deferred::Hooks::Install()`, `Hooks::Install()`, and `EngineFix::InstallOnPostPostLoadFixes()`, then runs feature `PostPostLoad()`. It may then start the shader-cache file watcher.
+- `src/Hooks.cpp`: `Hooks::Install()` installs a large set of inline detours, call-site patches, vtable hooks, and raw memory patches. `Hooks::InstallEarlyHooks()` installs IAT hooks for D3D11/DXGI entry points.
+
+This source inspection does **not** prove that the process has no other threads at either phase, nor that no other component can execute or patch the same code concurrently. In particular, `kPostPostLoad` is a lifecycle message, not by itself a documented process-wide thread-quiescence guarantee. The existing source does not expose a host-wide worker barrier or a thread-creation gate.
+
+Therefore, Mode A (startup-only installation) is not currently established by source evidence. Before considering it, the host lifecycle must be documented and verified for the exact Skyrim AE 1.7.104 / SKSE 2.3.1 runtime and relevant plugin load order. Do not infer single-threaded execution merely because a callback runs during plugin initialization.
+
 ## Current release gate
 
 - HookSafety C++ standalone tests: 23 PASS / 0 FAIL at the reviewed revision.
