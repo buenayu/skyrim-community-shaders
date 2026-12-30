@@ -58,6 +58,7 @@ endif()
 
 add_library(Zydis STATIC ${ZYDIS_SOURCES})
 target_include_directories(Zydis PUBLIC "${ZYDIS_ROOT}/include")
+target_include_directories(Zydis PRIVATE "${ZYDIS_ROOT}/src")
 target_compile_definitions(Zydis PUBLIC ZYDIS_STATIC_BUILD)
 target_link_libraries(Zydis PUBLIC Zycore)
 if(MSVC)
