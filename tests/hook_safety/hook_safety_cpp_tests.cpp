@@ -9,6 +9,7 @@
 #include <Windows.h>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -491,37 +492,57 @@ namespace
 	struct RealThreadWorkerContext
 	{
 		HANDLE readySemaphore = nullptr;
-		HANDLE stop = nullptr;
+		std::atomic<bool>* stop = nullptr;
+		std::atomic<std::uint64_t>* progress = nullptr;
 	};
 
 	DWORD WINAPI RealThreadWorkerProc(void* parameter)
 	{
 		auto* context = static_cast<RealThreadWorkerContext*>(parameter);
 		ReleaseSemaphore(context->readySemaphore, 1, nullptr);
-		(void)WaitForSingleObject(context->stop, INFINITE);
+		while (!context->stop->load(std::memory_order_relaxed)) {
+			context->progress->fetch_add(1, std::memory_order_relaxed);
+		}
 		return 0;
+	}
+
+	bool WaitForWorkerProgress(const std::array<std::atomic<std::uint64_t>, 8>& progress,
+		const std::array<std::uint64_t, 8>& baseline)
+	{
+		const ULONGLONG deadline = GetTickCount64() + 5000;
+		for (;;) {
+			bool allAdvanced = true;
+			for (std::size_t index = 0; index < progress.size(); ++index) {
+				if (progress[index].load(std::memory_order_relaxed) <= baseline[index]) {
+					allAdvanced = false;
+					break;
+				}
+			}
+			if (allAdvanced) return true;
+			if (GetTickCount64() >= deadline) return false;
+			SwitchToThread();
+		}
 	}
 
 	void TestRealWin32ThreadQuiescenceSmoke()
 	{
-		// Exercise the real Toolhelp and Win32 thread APIs with multiple live workers.
+		// Exercise real Toolhelp and Win32 thread APIs while workers actively execute.
 		Testing::ResetThreadTestHooks();
 		constexpr std::size_t workerCount = 8;
 		constexpr std::size_t installRounds = 3;
 		HANDLE ready = CreateSemaphoreW(nullptr, 0, static_cast<LONG>(workerCount), nullptr);
-		HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-		if (ready == nullptr || stop == nullptr) {
-			Check("real_win32_thread_quiescence_smoke", false, "CreateSemaphoreW/CreateEventW failed");
-			if (ready != nullptr) CloseHandle(ready);
-			if (stop != nullptr) CloseHandle(stop);
+		std::atomic<bool> stop{ false };
+		if (ready == nullptr) {
+			Check("real_win32_thread_quiescence_smoke", false, "CreateSemaphoreW failed");
 			return;
 		}
 
+		std::array<std::atomic<std::uint64_t>, workerCount> progress{};
 		std::array<RealThreadWorkerContext, workerCount> contexts{};
 		std::array<HANDLE, workerCount> workers{};
 		std::size_t created = 0;
 		for (; created < workerCount; ++created) {
-			contexts[created] = RealThreadWorkerContext{ ready, stop };
+			contexts[created] = RealThreadWorkerContext{ ready, &stop, &progress[created] };
 			workers[created] = CreateThread(nullptr, 0, &RealThreadWorkerProc, &contexts[created], 0, nullptr);
 			if (workers[created] == nullptr) break;
 		}
@@ -537,7 +558,18 @@ namespace
 			}
 		}
 		if (ok) {
+			const std::array<std::uint64_t, workerCount> zeroBaseline{};
+			if (!WaitForWorkerProgress(progress, zeroBaseline)) {
+				ok = false;
+				failureReason = "workers did not all enter active execution";
+			}
+		}
+		if (ok) {
 			for (std::size_t round = 0; round < installRounds; ++round) {
+				std::array<std::uint64_t, workerCount> baseline{};
+				for (std::size_t index = 0; index < workerCount; ++index) {
+					baseline[index] = progress[index].load(std::memory_order_relaxed);
+				}
 				SyntheticImage synthetic(64);
 				Registry registry;
 				const InstallResult result = registry.Install(BytesPatchSpec(synthetic, 0, "real-win32-thread-stress"), synthetic.image);
@@ -549,10 +581,16 @@ namespace
 						"; message=" + result.message;
 					break;
 				}
+				if (!WaitForWorkerProgress(progress, baseline)) {
+					ok = false;
+					failureReason = "one or more active workers failed to make progress after install round " +
+						std::to_string(round + 1);
+					break;
+				}
 			}
 		}
 
-		SetEvent(stop);
+		stop.store(true, std::memory_order_relaxed);
 		bool allExited = created == workerCount;
 		for (std::size_t index = 0; index < created; ++index) {
 			allExited = (WaitForSingleObject(workers[index], 5000) == WAIT_OBJECT_0) && allExited;
@@ -562,10 +600,9 @@ namespace
 		if (!allExited) failureReason += "; one or more worker threads did not exit after release";
 		if (pendingAfter != 0) failureReason += "; pending recovery count=" + std::to_string(pendingAfter);
 		Check("real_win32_thread_quiescence_smoke", ok && allExited && pendingAfter == 0,
-			"workers=" + std::to_string(created) + "/" + std::to_string(workerCount) +
+			"active workers=" + std::to_string(created) + "/" + std::to_string(workerCount) +
 			"; install rounds=" + std::to_string(installRounds) + "; " + failureReason);
 		CloseHandle(ready);
-		CloseHandle(stop);
 	}
 
 	void TestModuleCaptureLoadedModule()
