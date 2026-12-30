@@ -184,8 +184,17 @@ jobs:
           if ($dependentsText -match 'Zydis\.dll|Zycore\.dll') { throw 'Runtime Zydis/Zycore DLL dependency detected' }
           "No Zydis.dll or Zycore.dll dependency found; Zydis/Zycore are statically linked." | Add-Content $dependentsLog
 
-          & $exe 2>&1 | Tee-Object -FilePath (Join-Path $artifactDir 'cpp-tests.log')
-          $testCode = $LASTEXITCODE
+          $stdout = Join-Path $artifactDir 'cpp-tests.stdout.log'
+          $stderr = Join-Path $artifactDir 'cpp-tests.stderr.log'
+          $process = Start-Process -FilePath $exe -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          if (-not $process.WaitForExit(20000)) {
+            $process.Kill()
+            $process.WaitForExit()
+            throw 'HookSafety C++ test process exceeded the 20-second watchdog; process terminated to prevent a hung CI runner.'
+          }
+          $testCode = $process.ExitCode
+          Get-Content $stdout -ErrorAction SilentlyContinue | Tee-Object -FilePath (Join-Path $artifactDir 'cpp-tests.log')
+          Get-Content $stderr -ErrorAction SilentlyContinue | Add-Content (Join-Path $artifactDir 'cpp-tests.log')
           "CPP_TEST_EXIT_CODE=$testCode" | Out-File (Join-Path $artifactDir 'test-exit-code.txt')
           exit $testCode
 
@@ -210,8 +219,11 @@ jobs:
             'Python model tests counted in C++ PASS: no',
             "Zydis actual decode exercised (static Zydis library): $zydisPass",
             "Win32 thread test seam simulated path exercised: $win32FakePass",
-            'Win32 real calls exercised in C++ tests: VirtualProtect, VirtualQuery, FlushInstructionCache, GetModuleHandleW',
-            'Win32 simulated calls in C++ tests via HOOKSAFETY_TESTING: OpenThread, SuspendThread, ResumeThread, CloseHandle, GetThreadContext, LastError',
+            'Real Win32 thread smoke test: CreateToolhelp32Snapshot/Thread32First/Thread32Next and OpenThread/SuspendThread/GetThreadContext/ResumeThread/CloseHandle are exercised with one controlled worker thread.',
+            'Toolhelp enumeration in the real-thread smoke test occurs while the worker thread is suspended; this is a smoke test, not proof against every lock-contention/deadlock scenario.',
+            'Fake thread-enumeration and fake thread-operation paths remain covered separately by deterministic HOOKSAFETY_TESTING tests.',
+            'Win32 real non-thread calls exercised in C++ tests: VirtualProtect, VirtualQuery, FlushInstructionCache, GetModuleHandleW',
+            'Win32 simulated thread calls in C++ tests via HOOKSAFETY_TESTING: OpenThread, SuspendThread, ResumeThread, CloseHandle, GetThreadContext, LastError',
             'Static linkage check: dumpbin /DEPENDENTS checked for Zydis.dll / Zycore.dll'
           )
           $summary | Set-Content (Join-Path $artifactDir 'summary.txt')
