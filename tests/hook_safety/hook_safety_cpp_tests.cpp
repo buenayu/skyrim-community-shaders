@@ -108,6 +108,8 @@ namespace
 	{
 		std::array<std::uint32_t, 4> ids{ 101, 102, 103, 104 };
 		std::size_t count = 0;
+		std::size_t enumerateCalls = 0;
+		std::size_t secondCount = 0;
 		std::uint32_t failResume = 0;
 		std::uint32_t failClose = 0;
 		std::size_t suspended[4]{};
@@ -131,13 +133,15 @@ namespace
 	bool FakeEnumerate(std::uint32_t* out, std::size_t capacity, std::size_t& count, void* context)
 	{
 		FakeThreads* fake = static_cast<FakeThreads*>(context);
-		if (fake->count > capacity) {
+		const std::size_t reportedCount = (fake->enumerateCalls++ == 1 && fake->secondCount != 0)
+			? fake->secondCount : fake->count;
+		if (reportedCount > capacity || reportedCount > fake->ids.size()) {
 			return false;
 		}
-		for (std::size_t i = 0; i < fake->count; ++i) {
+		for (std::size_t i = 0; i < reportedCount; ++i) {
 			out[i] = fake->ids[i];
 		}
-		count = fake->count;
+		count = reportedCount;
 		return true;
 	}
 
@@ -247,6 +251,24 @@ namespace
 		char buffer[32]{};
 		std::snprintf(buffer, sizeof(buffer), "0x%llX", static_cast<unsigned long long>(value));
 		return std::string(buffer);
+	}
+
+	void TestThreadSetChangeRefused()
+	{
+		FakeThreads fake;
+		fake.count = 1;
+		fake.secondCount = 2; // Simulate a newly-created thread in the post-suspend snapshot.
+		InstallFakeHooks(fake);
+		SyntheticImage synthetic(64);
+		const std::uint8_t original = synthetic.bytes[0];
+		Registry registry;
+		const InstallResult result = registry.Install(BytesPatchSpec(synthetic, 0, "thread-set-change"), synthetic.image);
+		const bool restored = fake.isResumed[0] && fake.isClosed[0] && !fake.isSuspended[0];
+		Check("thread_set_change_refused_and_restored", !result.ok &&
+			result.code == ErrorCode::UnsafeInstallationRefused && fake.enumerateCalls == 2 &&
+			restored && synthetic.bytes[0] == original && PendingThreadRecoveries().Total() == 0,
+			result.message);
+		Testing::ResetThreadTestHooks();
 	}
 
 	void TestThreadResumeFailureAndRetry()
@@ -559,6 +581,7 @@ namespace
 int main()
 {
 	std::printf("HookSafety real C++ unit tests (compile with HOOKSAFETY_TESTING; phase 6 does not run them)\n");
+	TestThreadSetChangeRefused();
 	TestThreadResumeFailureAndRetry();
 	TestPartialResumeAndCloseFailure();
 	TestExceptionResumesAllThreads();
