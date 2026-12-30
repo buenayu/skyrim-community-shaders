@@ -568,6 +568,16 @@ namespace
 		CloseHandle(stop);
 	}
 
+	void TestModuleCaptureLoadedModule()
+	{
+		ModuleImage image;
+		ErrorCode code = ErrorCode::None;
+		std::string detail;
+		const bool captured = ModuleImage::Capture(L"kernel32.dll", image, code, detail);
+		Check("module_capture_loaded_module_positive", captured && image.base != 0 && image.size != 0 &&
+			!image.sections.empty() && !image.trustedFunctions.empty() && image.hasFileImage, detail);
+	}
+
 	void TestModuleCaptureNegative()
 	{
 		ModuleImage image;
@@ -590,6 +600,7 @@ int main()
 	TestPreWriteMutationAndProtectionRestoreFailure();
 	TestZydisDecodeVectors();
 	TestRealWin32ThreadQuiescenceSmoke();
+	TestModuleCaptureLoadedModule();
 	TestModuleCaptureNegative();
 	std::printf("SUMMARY: %d PASS / %d FAIL\n", g_passed, g_failed);
 	return g_failed == 0 ? 0 : 1;
