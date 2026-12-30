@@ -468,16 +468,14 @@ namespace
 
 	struct RealThreadWorkerContext
 	{
-		HANDLE ready = nullptr;
+		HANDLE readySemaphore = nullptr;
 		HANDLE stop = nullptr;
-		volatile LONG* readyCount = nullptr;
 	};
 
 	DWORD WINAPI RealThreadWorkerProc(void* parameter)
 	{
 		auto* context = static_cast<RealThreadWorkerContext*>(parameter);
-		InterlockedIncrement(context->readyCount);
-		SetEvent(context->ready);
+		ReleaseSemaphore(context->readySemaphore, 1, nullptr);
 		(void)WaitForSingleObject(context->stop, INFINITE);
 		return 0;
 	}
@@ -488,29 +486,33 @@ namespace
 		Testing::ResetThreadTestHooks();
 		constexpr std::size_t workerCount = 8;
 		constexpr std::size_t installRounds = 3;
-		HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+		HANDLE ready = CreateSemaphoreW(nullptr, 0, static_cast<LONG>(workerCount), nullptr);
 		HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
 		if (ready == nullptr || stop == nullptr) {
-			Check("real_win32_thread_quiescence_smoke", false, "CreateEventW failed");
+			Check("real_win32_thread_quiescence_smoke", false, "CreateSemaphoreW/CreateEventW failed");
 			if (ready != nullptr) CloseHandle(ready);
 			if (stop != nullptr) CloseHandle(stop);
 			return;
 		}
 
-		volatile LONG readyCount = 0;
 		std::array<RealThreadWorkerContext, workerCount> contexts{};
 		std::array<HANDLE, workerCount> workers{};
 		std::size_t created = 0;
 		for (; created < workerCount; ++created) {
-			contexts[created] = RealThreadWorkerContext{ ready, stop, &readyCount };
+			contexts[created] = RealThreadWorkerContext{ ready, stop };
 			workers[created] = CreateThread(nullptr, 0, &RealThreadWorkerProc, &contexts[created], 0, nullptr);
 			if (workers[created] == nullptr) break;
 		}
 		bool ok = created == workerCount;
 		std::string failureReason = ok ? std::string{} : "worker creation failed";
 		if (ok) {
-			ok = WaitForSingleObject(ready, 5000) == WAIT_OBJECT_0 && readyCount == static_cast<LONG>(workerCount);
-			if (!ok) failureReason = "worker readiness timeout/count mismatch; ready=" + std::to_string(readyCount);
+			for (std::size_t index = 0; index < workerCount; ++index) {
+				if (WaitForSingleObject(ready, 5000) != WAIT_OBJECT_0) {
+					ok = false;
+					failureReason = "worker readiness timeout at index " + std::to_string(index);
+					break;
+				}
+			}
 		}
 		if (ok) {
 			for (std::size_t round = 0; round < installRounds; ++round) {
