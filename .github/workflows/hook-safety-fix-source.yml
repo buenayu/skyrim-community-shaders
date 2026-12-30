@@ -35,10 +35,12 @@ jobs:
           assert lines[560].rstrip('\r\n') == '\t' * 8 + 'continue;'
           assert lines[561].rstrip('\r\n') == '\t' * 7 + '}'
           corrected = (
-              lines[:559]
-              + ['\t' * 8 + '}\n']
-              + [line[1:] if line.startswith('\t') else line for line in lines[559:]]
+              lines[:560]
+              + ['\t' * 7 + '}\n']
+              + [line[1:] if line.startswith('\t') else line for line in lines[560:]]
           )
+          if not corrected[-1].endswith('\n'):
+              corrected[-1] += '\n'
           assert len(corrected) == 2248, f'unexpected corrected line count: {len(corrected)}'
           output = ''.join(corrected).encode('utf-8')
           digest = hashlib.sha256(output).hexdigest().upper()
