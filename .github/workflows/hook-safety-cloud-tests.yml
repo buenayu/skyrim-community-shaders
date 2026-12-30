@@ -82,23 +82,31 @@ jobs:
           $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           $vsVersion = & $vswhere -latest -products * -property catalog_productDisplayVersion
           $vsInstallVersion = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion
+          if ("$vsInstallVersion" -like '18.*') {
+            $generator = 'Visual Studio 18 2026'
+          } elseif ("$vsInstallVersion" -like '17.*') {
+            $generator = 'Visual Studio 17 2022'
+          } else {
+            throw "Unsupported Visual Studio installation version: $vsInstallVersion"
+          }
           "Runner OS: $env:RUNNER_OS $env:RUNNER_ARCH" | Set-Content $toolchainLog
           "Visual Studio installation: $vsPath" | Add-Content $toolchainLog
           "Visual Studio version: $vsVersion" | Add-Content $toolchainLog
           "Visual Studio installationVersion: $vsInstallVersion" | Add-Content $toolchainLog
+          "CMake generator: $generator" | Add-Content $toolchainLog
           cmake --version 2>&1 | Tee-Object -FilePath (Join-Path $artifactDir 'cmake-version.txt') | Add-Content $toolchainLog
           Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include' -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name | ForEach-Object { "Windows SDK include: $_" } | Add-Content $toolchainLog
           $toolchainLogContent = Get-Content -Raw $toolchainLog
           $toolchainLogContent | Write-Output
 
           $configureLog = Join-Path $artifactDir 'cmake-configure.log'
-          $configureOutput = & cmake -S "$env:GITHUB_WORKSPACE\tests\hook_safety" -B $buildDir -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release 2>&1
+          $configureOutput = & cmake -S "$env:GITHUB_WORKSPACE\tests\hook_safety" -B $buildDir -G $generator -A x64 -DCMAKE_BUILD_TYPE=Release 2>&1
           $configureCode = $LASTEXITCODE
           $configureOutput | Tee-Object -FilePath $configureLog
           "CMAKE_CONFIGURE_EXIT_CODE=$configureCode" | Out-File (Join-Path $artifactDir 'configure-exit-code.txt')
           if ($configureCode -ne 0) {
             $detail = (($configureOutput | Select-Object -Last 15 | ForEach-Object { "$_" }) -join ' | ') -replace '%','%25' -replace "`r",'' -replace "`n",' '
-            $vsInfo = "VS='$($vsPath -join ';')' version='$($vsVersion -join ';')' installVersion='$($vsInstallVersion -join ';')'"
+            $vsInfo = "VS='$($vsPath -join ';')' version='$($vsVersion -join ';')' installVersion='$($vsInstallVersion -join ';')' generator='$generator'"
             Write-Output "::error title=CMake configure failed::$vsInfo | $detail"
             exit $configureCode
           }
