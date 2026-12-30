@@ -96,7 +96,7 @@ FIXTURES = {
 }
 
 OLD_WRONG_SITES = [
-    ("ID15383 old +0x4F5", 15383, 0x20A155, "48 85 C0 74 0D"),
+    ("ID15383 old +0x4F5", 15383, 0x20A15D, "48 85 C0 74 0D"),
     ("ID107300 old +0xB0E", 107300, 0x154A05E, "7C 24 30 4C 8B"),
     ("ID36559 old +0x3A1", 36559, 0x657201, "74 05 40 B7 01"),
     ("ID36559 old ShadowMaps +0x2EC", 36559, 0x65714C, "50 F2 CD 02 E8"),
@@ -903,7 +903,7 @@ class TestSuite:
             ("thread_safe_distinct_installs", self.test_thread_safe_distinct_installs),
             ("resume_failure_keeps_thread_pending_model", self.test_resume_failure_keeps_thread_pending_model),
             ("multi_thread_partial_resume_failure_model", self.test_multi_thread_partial_resume_failure_model),
-            ("exception_path_restores_all_threads_model", self.test_exception_path_restores_threads_model),
+            ("exception_path_restores_all_threads_model", self.test_exception_path_restores_all_threads_model),
             ("suspended_window_allocation_probe_model", self.test_suspended_window_allocation_probe_model),
             ("same_function_second_nonoverlapping_hook_model", self.test_same_function_second_nonoverlapping_hook_model),
             ("same_function_overlapping_hook_rejected_model", self.test_same_function_overlapping_hook_rejected_model),
