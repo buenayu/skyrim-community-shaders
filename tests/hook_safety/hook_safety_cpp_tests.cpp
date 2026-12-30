@@ -466,6 +466,55 @@ namespace
 		Check("zydis_rejects_illegal_and_incomplete_instructions", rejects);
 	}
 
+	struct RealThreadWorkerContext
+	{
+		HANDLE ready = nullptr;
+		HANDLE stop = nullptr;
+	};
+
+	DWORD WINAPI RealThreadWorkerProc(void* parameter)
+	{
+		auto* context = static_cast<RealThreadWorkerContext*>(parameter);
+		SetEvent(context->ready);
+		(void)WaitForSingleObject(context->stop, INFINITE);
+		return 0;
+	}
+
+	void TestRealWin32ThreadQuiescenceSmoke()
+	{
+		// This intentionally leaves the test seam disabled: HookSafety must use
+		// real Toolhelp enumeration and real Open/Suspend/GetContext/Resume/Close APIs.
+		Testing::ResetThreadTestHooks();
+		RealThreadWorkerContext context{};
+		context.ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+		context.stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+		if (context.ready == nullptr || context.stop == nullptr) {
+			Check("real_win32_thread_quiescence_smoke", false, "CreateEventW failed");
+			if (context.ready != nullptr) CloseHandle(context.ready);
+			if (context.stop != nullptr) CloseHandle(context.stop);
+			return;
+		}
+		HANDLE worker = CreateThread(nullptr, 0, &RealThreadWorkerProc, &context, 0, nullptr);
+		if (worker == nullptr || WaitForSingleObject(context.ready, 5000) != WAIT_OBJECT_0) {
+			Check("real_win32_thread_quiescence_smoke", false, "worker creation/readiness failed");
+			if (worker != nullptr) { SetEvent(context.stop); WaitForSingleObject(worker, 5000); CloseHandle(worker); }
+			CloseHandle(context.ready);
+			CloseHandle(context.stop);
+			return;
+		}
+
+		SyntheticImage synthetic(64);
+		Registry registry;
+		const InstallResult result = registry.Install(BytesPatchSpec(synthetic, 0, "real-win32-thread-smoke"), synthetic.image);
+		SetEvent(context.stop);
+		const DWORD workerExit = WaitForSingleObject(worker, 5000);
+		Check("real_win32_thread_quiescence_smoke", result.ok && workerExit == WAIT_OBJECT_0 &&
+			PendingThreadRecoveries().Total() == 0, result.message);
+		CloseHandle(worker);
+		CloseHandle(context.ready);
+		CloseHandle(context.stop);
+	}
+
 	void TestModuleCaptureNegative()
 	{
 		ModuleImage image;
@@ -486,6 +535,7 @@ int main()
 	TestSameFunctionSecondHookAndExternalConflict();
 	TestPreWriteMutationAndProtectionRestoreFailure();
 	TestZydisDecodeVectors();
+	TestRealWin32ThreadQuiescenceSmoke();
 	TestModuleCaptureNegative();
 	std::printf("SUMMARY: %d PASS / %d FAIL\n", g_passed, g_failed);
 	return g_failed == 0 ? 0 : 1;
